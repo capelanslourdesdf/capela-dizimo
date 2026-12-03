@@ -25,6 +25,7 @@ export const ROUTES = {
   pastoral: {
     entrar: '/pastoral/entrar',
     root: '/pastoral',
+    dizimistas: '/pastoral/dizimistas',
     dizimistaDetalhe: (numeroCarne: string) => `/pastoral/dizimistas/${numeroCarne}`,
     // Fora do prefixo "/pastoral/dizimistas/" de propósito — esse prefixo já é liberado pra
     // Coordenadora (ver `podeAcessarRotaPastoral`), e cadastrar dizimista novo não deve ser.

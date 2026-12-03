@@ -33,6 +33,7 @@ import { DizimistaCadastroPage } from '@/pages/dizimista/CadastroPage'
 import { DizimistaDevolucoesPage } from '@/pages/dizimista/DevolucoesPage'
 import { FazerDevolucaoPage } from '@/pages/dizimista/FazerDevolucaoPage'
 
+import { PainelPastoralPage } from '@/pages/pastoral/PainelPastoralPage'
 import { DizimistasPage } from '@/pages/pastoral/DizimistasPage'
 import { CadastrarDizimistaPage } from '@/pages/pastoral/CadastrarDizimistaPage'
 import { DizimistaDetalhePage } from '@/pages/pastoral/DizimistaDetalhePage'
@@ -94,7 +95,8 @@ function App() {
                     {/* Cada papel só acessa um recorte destas rotas (mesmo digitando a URL direto)
                         — ver `podeAcessarRotaPastoral` em constants/papeisAcesso.ts. */}
                     <Route element={<ProtegerRotaPastoral />}>
-                      <Route path={ROUTES.pastoral.root} element={<DizimistasPage />} />
+                      <Route path={ROUTES.pastoral.root} element={<PainelPastoralPage />} />
+                      <Route path={ROUTES.pastoral.dizimistas} element={<DizimistasPage />} />
                       <Route path={ROUTES.pastoral.cadastrarDizimista} element={<CadastrarDizimistaPage />} />
                       <Route path="/pastoral/dizimistas/:numeroCarne" element={<DizimistaDetalhePage />} />
                       <Route path={ROUTES.pastoral.recadastramentos} element={<RecadastramentosPage />} />

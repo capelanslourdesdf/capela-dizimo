@@ -1,24 +1,19 @@
 import {
   collection,
   doc,
-  documentId,
   getCountFromServer,
   getDoc,
   getDocs,
-  limit,
-  orderBy,
   query,
   runTransaction,
   setDoc,
-  startAfter,
   where,
   writeBatch,
-  type QueryConstraint,
 } from 'firebase/firestore'
 
 import { db } from '@/lib/firebase'
 import type { DadosCadastraisDizimista, Dizimista } from '@/types'
-import { formatarNumeroCarne, isoParaDiaMes, mesDoRegistro, normalizarNumeroCarne } from '@/utils/format'
+import { formatarNumeroCarne, isoParaDiaMes, mesDoRegistro, normalizarNumeroCarne, normalizarParaBusca } from '@/utils/format'
 import { comCache, invalidarCache } from '@/lib/cacheLeitura'
 import { registrarMudancaStatus } from '@/services/statusAgregadoService'
 import type { StatusDizimista } from '@/utils/statusDizimista'
@@ -200,18 +195,43 @@ async function listarTodosDizimistas(): Promise<Dizimista[]> {
   })
 }
 
+/**
+ * Busca em memória sobre a coleção inteira (já cacheada) — o Firestore não sabe buscar "contém" nem
+ * ignorar acento, então não dá pra fazer isso numa query. Regras:
+ * - acento e maiúsculas/minúsculas não importam ("jose" acha "JOSÉ");
+ * - cada palavra digitada pode estar em qualquer parte do nome, em qualquer ordem ("silva" acha
+ *   pelo sobrenome; "maria silva" acha "MARIA DA SILVA SANTOS");
+ * - palavra só com dígitos também casa com o começo do nº do carnê, com ou sem zeros à esquerda.
+ * Ordem: carnê exato, depois nome que começa com o termo, depois alguma palavra do nome que começa
+ * com ele, depois o resto — cada grupo em ordem alfabética.
+ */
+export function filtrarDizimistas<T extends Pick<Dizimista, 'numeroCarne' | 'nomeCompleto'>>(lista: T[], busca: string): T[] {
+  const palavras = normalizarParaBusca(busca).split(/\s+/).filter(Boolean)
+  if (palavras.length === 0) return lista
+
+  const termo = palavras.join(' ')
+  const carneExato = /^\d+$/.test(termo) ? normalizarNumeroCarne(termo) : null
+
+  const casaComPalavra = (nome: string, carne: string, palavra: string) =>
+    nome.includes(palavra) || (/^\d+$/.test(palavra) && carne.startsWith(normalizarNumeroCarne(palavra)))
+
+  const relevancia = (nome: string, carne: string) => {
+    if (carneExato !== null && carne === carneExato) return 0
+    if (nome.startsWith(termo)) return 1
+    if (nome.split(/\s+/).some((parte) => parte.startsWith(palavras[0]))) return 2
+    return 3
+  }
+
+  return lista
+    .map((d) => ({ d, nome: normalizarParaBusca(d.nomeCompleto), carne: normalizarNumeroCarne(d.numeroCarne) }))
+    .filter(({ nome, carne }) => palavras.every((p) => casaComPalavra(nome, carne, p)))
+    .map((item) => ({ ...item, ordem: relevancia(item.nome, item.carne) }))
+    .sort((a, b) => a.ordem - b.ordem || a.d.nomeCompleto.localeCompare(b.d.nomeCompleto, 'pt-BR'))
+    .map(({ d }) => d)
+}
+
 export async function listarDizimistas(busca = ''): Promise<Dizimista[]> {
-  const todos = await listarTodosDizimistas()
-
-  const termo = busca.trim().toLowerCase()
-  if (!termo) return todos
-
-  return todos.filter(
-    (d) =>
-      d.nomeCompleto.toLowerCase().includes(termo) ||
-      d.numeroCarne.includes(termo) ||
-      formatarNumeroCarne(d.numeroCarne).includes(termo),
-  )
+  return filtrarDizimistas(await listarTodosDizimistas(), busca)
 }
 
 /**
@@ -269,87 +289,6 @@ export async function criarDizimistaAdmin(dados: CriarDizimistaAdminInput): Prom
 
   invalidarCache('dizimistas')
   return payload.numeroCarne
-}
-
-const TAMANHO_PAGINA_PADRAO = 30
-
-export interface CursorDizimistas {
-  /** Valor do campo usado para ordenar (nome ou nº do carnê, conforme o modo de busca). */
-  valorOrdenacao: string
-  numeroCarne: string
-}
-
-export interface PaginaDizimistas {
-  itens: Dizimista[]
-  /** Cursor para buscar a próxima página, ou null quando esta já é a última. */
-  proximoCursor: CursorDizimistas | null
-}
-
-export interface OpcoesListarDizimistasPaginado {
-  tamanhoPagina?: number
-  cursor?: CursorDizimistas | null
-  /** Termo de busca — nome (prefixo) se tiver alguma letra, nº do carnê (prefixo) se for só dígitos. */
-  busca?: string
-  status?: StatusDizimista | 'todos'
-}
-
-/**
- * Lista dizimistas paginados (30 por página, por padrão) direto do Firestore — em vez de ler a
- * coleção inteira (como `listarDizimistas`, ainda usado por outras telas que precisam de todo
- * mundo). Pensada especificamente para a tabela da tela de Dizimistas, que em escala de Paróquia
- * (milhares de registros) não pode continuar lendo tudo a cada visita só para mostrar 30 linhas.
- *
- * A busca também roda no Firestore (não mais filtrando um array já carregado no navegador): como o
- * Firestore não faz busca por "contém" nativamente, é uma busca por PREFIXO — encontra quem o nome
- * (ou o nº do carnê) COMEÇA com o termo digitado, não quem tem o termo em qualquer posição. É a
- * única forma de buscar sem reler a base inteira a cada tecla.
- *
- * Filtrar por status (Ativo/Inativo) também roda no Firestore, usando o campo `status` gravado no
- * próprio documento (ver `statusAgregadoService.ts` e `api/cron/recalcular-status.ts`) — sem ele,
- * filtrar por status exigiria reler o histórico de devolução de todo mundo.
- */
-export async function listarDizimistasPaginado(opcoes: OpcoesListarDizimistasPaginado = {}): Promise<PaginaDizimistas> {
-  const tamanhoPagina = opcoes.tamanhoPagina ?? TAMANHO_PAGINA_PADRAO
-  const termo = opcoes.busca?.trim() ?? ''
-  const buscaPorCarne = termo !== '' && /^\d+$/.test(termo)
-
-  const restricoes: QueryConstraint[] = []
-
-  if (opcoes.status && opcoes.status !== 'todos') {
-    restricoes.push(where('status', '==', opcoes.status))
-  }
-
-  if (buscaPorCarne) {
-    const carneTermo = normalizarNumeroCarne(termo)
-    restricoes.push(orderBy(documentId()))
-    restricoes.push(where(documentId(), '>=', doc(db, COLECAO, carneTermo)))
-    restricoes.push(where(documentId(), '<', doc(db, COLECAO, carneTermo + '')))
-    if (opcoes.cursor) restricoes.push(startAfter(opcoes.cursor.numeroCarne))
-  } else {
-    restricoes.push(orderBy('nomeCompleto'))
-    restricoes.push(orderBy(documentId()))
-    if (termo) {
-      const termoBusca = termo.toUpperCase()
-      restricoes.push(where('nomeCompleto', '>=', termoBusca))
-      restricoes.push(where('nomeCompleto', '<', termoBusca + ''))
-    }
-    if (opcoes.cursor) {
-      restricoes.push(startAfter(opcoes.cursor.valorOrdenacao, opcoes.cursor.numeroCarne))
-    }
-  }
-
-  restricoes.push(limit(tamanhoPagina))
-
-  const snap = await getDocs(query(collection(db, COLECAO), ...restricoes))
-  const itens = snap.docs.map((d) => ({ numeroCarne: d.id, ...(d.data() as Omit<Dizimista, 'numeroCarne'>) }))
-
-  const ultimo = snap.docs.at(-1)
-  const proximoCursor: CursorDizimistas | null =
-    ultimo && itens.length === tamanhoPagina
-      ? { valorOrdenacao: buscaPorCarne ? ultimo.id : (ultimo.data().nomeCompleto as string), numeroCarne: ultimo.id }
-      : null
-
-  return { itens, proximoCursor }
 }
 
 /** Total de dizimistas cadastrados — via agregação do próprio Firestore (`count()`), que conta sem ler cada documento. Bem mais barato que `listarDizimistas().length`. */

@@ -99,6 +99,24 @@ export function LancamentoLotePage() {
     append(Array.from({ length: quantidade }, () => ({ ...linhaVazia })))
   }
 
+  /**
+   * Enter num carnê/valor pula pro próximo carnê/valor (sem passar pelo checkbox de avulso nem por
+   * carnê desabilitado por ele) em vez de enviar o formulário.
+   */
+  function irParaProximoCampo(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const ordem = fields.flatMap((_, i) => [`linhas.${i}.numeroCarne`, `linhas.${i}.valor`])
+    const atual = ordem.indexOf(e.currentTarget.id)
+    for (const id of ordem.slice(atual + 1)) {
+      const campo = document.getElementById(id)
+      if (campo instanceof HTMLInputElement && !campo.disabled) {
+        campo.focus()
+        return
+      }
+    }
+  }
+
   React.useEffect(() => {
     listarMembrosPastoral()
       .then(setMembros)
@@ -195,7 +213,8 @@ export function LancamentoLotePage() {
 
     if (falha.length === 0) {
       toast.success(`${sucesso.length} devolução(ões) lançada(s) com sucesso.`)
-      reset(valoresIniciais())
+      // Mantém a data: lotes seguidos costumam ser do mesmo dia (às vezes retroativo), não de hoje.
+      reset({ ...valoresIniciais(), data: values.data })
       return
     }
 
@@ -371,6 +390,7 @@ export function LancamentoLotePage() {
                               placeholder="Nº do carnê"
                               disabled={f.value === CARNE_AVULSO}
                               {...f}
+                              onKeyDown={irParaProximoCampo}
                             />
                           )}
                         />
@@ -394,6 +414,7 @@ export function LancamentoLotePage() {
                                 className="pl-9"
                                 value={f.value}
                                 onChange={(e) => f.onChange(maskMoedaCentavos(e.target.value))}
+                                onKeyDown={irParaProximoCampo}
                               />
                             )}
                           />

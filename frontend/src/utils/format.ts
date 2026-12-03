@@ -61,6 +61,11 @@ export function normalizarNumeroCarne(valor: string): string {
   return bruto.replace(/^0+(?=\d)/, '')
 }
 
+/** "  José  " -> "jose" — sem acento, minúsculo e sem espaço nas pontas, pra comparar textos em buscas. */
+export function normalizarParaBusca(texto: string): string {
+  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+}
+
 export function maskCpf(valor: string): string {
   return valor
     .replace(/\D/g, '')

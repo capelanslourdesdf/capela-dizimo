@@ -142,7 +142,7 @@ export function DizimistaDetalhePage() {
     try {
       await excluirDizimista(numeroCarne)
       toast.success(`${dizimista.nomeCompleto} foi excluído(a).`)
-      navigate(ROUTES.pastoral.root)
+      navigate(ROUTES.pastoral.dizimistas)
     } catch {
       toast.error('Não foi possível excluir o dizimista. Tente novamente.')
     }
@@ -165,7 +165,7 @@ export function DizimistaDetalhePage() {
         title="Dizimista não encontrado"
         action={
           <Button asChild variant="outline">
-            <Link to={ROUTES.pastoral.root}>Voltar para a lista</Link>
+            <Link to={ROUTES.pastoral.dizimistas}>Voltar para a lista</Link>
           </Button>
         }
       />
@@ -198,7 +198,7 @@ export function DizimistaDetalhePage() {
 
   return (
     <div>
-      <Button variant="ghost" size="sm" className="mb-3 -ml-2" onClick={() => navigate(ROUTES.pastoral.root)}>
+      <Button variant="ghost" size="sm" className="mb-3 -ml-2" onClick={() => navigate(ROUTES.pastoral.dizimistas)}>
         <ArrowLeft className="h-4 w-4" />
         Voltar para dizimistas
       </Button>
